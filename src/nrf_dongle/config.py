@@ -20,6 +20,7 @@ class Firmware:
     dfu_zip: str | None = None       # ready-to-flash DFU zip
     hex_file: str | None = None      # source hex (packed on demand)
     sha256: str = ""                 # checksum of dfu_zip or hex_file
+    version: str = ""                # bundled/current firmware version
     hw_version: int = 52
     sd_req: str = "0x00"
     baud: int = 115200
@@ -74,6 +75,7 @@ def load_config(path: Path) -> Config:
             dfu_zip=_resolve_asset(item.get("dfu_zip"), base_dir),
             hex_file=_resolve_asset(item.get("hex_file"), base_dir),
             sha256=str(item.get("sha256", "")).strip().lower(),
+            version=str(item.get("version", "")).strip(),
             hw_version=int(item.get("hw_version", 52)),
             sd_req=str(item.get("sd_req", "0x00")),
             baud=int(item.get("baud", 115200)),

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nrf-dongle"
-version = "0.3.0"
+version = "0.4.0"
 description = "Out-of-the-box firmware switching for nRF52840 Dongle (BLE/Zigbee sniffer, MicroPython)"
 readme = "README.md"
 requires-python = ">=3.8"
@@ -28,6 +28,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 nrf_dongle = [
   "firmwares.json",
+  "firmware-sources.json",
   "firmwares/*.zip",
   "firmwares/*.hex",
 ]

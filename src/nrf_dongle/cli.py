@@ -12,6 +12,7 @@ from .device import detect, wait_for_dfu
 from .env import EnvError, build_env, env_ok, find_python38, nrfutil_bin
 from .flash import FlashError, ensure_dfu_zip, flash, verify_asset
 from .pack import PackError, make_dfu_zip
+from .update import UpdateError, apply_overrides, check_updates, install_update, load_sources
 
 C_OK = "\033[32m"; C_WARN = "\033[33m"; C_ERR = "\033[31m"; C_INFO = "\033[36m"; C_RST = "\033[0m"
 
@@ -47,6 +48,12 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("list", help="list firmwares in the catalogue")
     sub.add_parser("doctor", help="check Python / venv / firmware / device")
     sub.add_parser("verify", help="verify bundled firmware SHA256 checksums")
+
+    u = sub.add_parser("update", help="check or install reviewed firmware updates")
+    u.add_argument("--check", action="store_true", help="list current/available versions (default)")
+    u.add_argument("--install", metavar="NAME", help="install update: ble, zigbee, micropython, all")
+    u.add_argument("--offline", action="store_true", help="use the bundled manifest only")
+    u.add_argument("--source", help="path or URL to an alternate firmware-sources.json")
 
     s = sub.add_parser("setup", help="build/repair the patched nrfutil environment")
     s.add_argument("--python", help="path to Python 3.7-3.10 interpreter")
@@ -101,6 +108,7 @@ def cmd_status(args) -> int:
 
 def cmd_list(args) -> int:
     cfg = load_config(args.config)
+    apply_overrides(cfg)
     for key, fw in cfg.firmwares.items():
         src = fw.dfu_zip or fw.hex_file or "(none)"
         print(f"  {key:16s} {fw.usb_id:12s} {fw.name:42s} <- {src}")
@@ -109,6 +117,7 @@ def cmd_list(args) -> int:
 
 def cmd_verify(args) -> int:
     cfg = load_config(args.config)
+    apply_overrides(cfg)
     ok_all = True
     for key, ok, note in _check_firmware_assets(cfg):
         if ok:
@@ -119,8 +128,47 @@ def cmd_verify(args) -> int:
     return 0 if ok_all else 1
 
 
+def cmd_update(args) -> int:
+    cfg = load_config(args.config)
+    try:
+        sources = load_sources(args.source, offline=args.offline)
+    except UpdateError as exc:
+        _err(str(exc))
+        return 1
+
+    if args.install:
+        names = [x.strip().lower() for x in args.install.split(",") if x.strip()]
+        if "all" in names:
+            names = list(sources.get("sources", {}).keys())
+        try:
+            nrfutil = build_env(Path(cfg.venv).expanduser())
+        except EnvError as exc:
+            _err(str(exc))
+            return 1
+        for name in names:
+            try:
+                item = install_update(name, cfg=cfg, sources=sources, nrfutil=nrfutil)
+            except (UpdateError, EnvError, PackError, OSError) as exc:
+                _err(f"{name}: {exc}")
+                return 1
+            _ok(f"Installed {name} {item['version']} -> {item['zip']}")
+            _info(f"Flash it with: nrf-dongle flash {name}")
+        return 0
+
+    rows = check_updates(cfg, sources)
+    print(f"  {'NAME':16s} {'CURRENT':12s} {'AVAILABLE':12s} STATUS")
+    for key, current, available, status in rows:
+        print(f"  {key:16s} {current:12s} {available:12s} {status}")
+    if any(row[3] == "UPGRADE" for row in rows):
+        _info("Run 'nrf-dongle update --install all' or install one firmware by name.")
+    elif args.check:
+        _ok("All reviewed firmware versions are current.")
+    return 0
+
+
 def cmd_doctor(args) -> int:
     cfg = load_config(args.config)
+    apply_overrides(cfg)
     venv = Path(cfg.venv).expanduser()
     py = find_python38()
     if py:
@@ -184,6 +232,7 @@ def cmd_pack(args) -> int:
 
 def cmd_flash(args) -> int:
     cfg = load_config(args.config)
+    apply_overrides(cfg)
     try:
         fw = cfg.get(args.firmware)
     except KeyError as exc:
@@ -244,6 +293,7 @@ def main(argv: list[str] | None = None) -> int:
         "list": cmd_list,
         "doctor": cmd_doctor,
         "verify": cmd_verify,
+        "update": cmd_update,
         "setup": cmd_setup,
         "flash": cmd_flash,
         "pack": cmd_pack,

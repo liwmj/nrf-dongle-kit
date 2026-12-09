@@ -53,6 +53,44 @@ nrf-dongle flash zigbee  # 刷 Zigbee；自动等待 DFU
 拔掉 Dongle → 按住 BOOT → 插入 USB → 约 1 秒后松开
 ```
 
+## 固件更新
+
+更新是**用户显式触发**的，工具不会在 `flash` 时偷偷联网。
+
+```bash
+nrf-dongle update --check
+```
+
+工具会从仓库的 `firmware-sources.json` 读取受控版本清单，列出：
+
+```text
+  NAME             CURRENT      AVAILABLE    STATUS
+  ble              4.1.1        4.1.1        current
+  zigbee           0.8.0        0.8.0        current
+  micropython      1.29.0       1.29.0       current
+  zigbee-from-hex  0.8.0        0.8.0        current
+```
+
+含义：
+
+- `CURRENT`：当前实际使用的版本（内置版本或已安装更新）
+- `AVAILABLE`：仓库审核过的最新版本
+- `STATUS`：`current` / `UPGRADE` / `LOCAL_NEWER` / `unknown`
+- `zigbee-from-hex` 跟随 `zigbee` 版本，不会单独发新版
+
+安装更新：
+
+```bash
+nrf-dongle update --install ble
+nrf-dongle update --install zigbee
+nrf-dongle update --install micropython
+nrf-dongle update --install all
+```
+
+工具会自动完成下载、上游 SHA256 校验、hex 提取、页对齐打包、输出校验和本地缓存写入；用户不需要手动下载、解压或算哈希。之后的 `flash` 默认使用缓存中的更新版本，不会再次联网。
+
+`--offline` 可以强制只用本地打包的清单；`--source PATH_OR_URL` 可以指向替代清单。nrfutil 版本仍然固定为 5.2.0，不参与自动更新。
+
 ## 内置固件
 
 | 名称 | 配置键 | 刷后 VID:PID | 内置文件 |
@@ -73,6 +111,8 @@ nrf-dongle flash zigbee  # 刷 Zigbee；自动等待 DFU
 | `status` | 显示当前 Dongle 固件及串口 |
 | `list` | 列出固件清单 |
 | `verify` | 校验内置固件 SHA256 |
+| `update --check` | 列出当前版本与可用版本 |
+| `update --install NAME` | 自动下载、校验、打包并安装固件更新 |
 | `doctor` | 检查 Python、venv、固件、设备 |
 | `setup` | 创建/修复 patched nrfutil 5.2 环境（幂等） |
 | `flash NAME` | 刷指定固件；自动等待 DFU 并校验结果 PID |
@@ -159,7 +199,7 @@ enum34 1.1.10
 
 ## 已知边界
 
-- “开箱即用”指**当前内置版本**开箱即用；不会自动联网拉取 Nordic/MicroPython 新版本。
+- “开箱即用”指**当前内置版本**开箱即用；不会在 `flash` 时联网。更新只按仓库审核过的 `firmware-sources.json` 执行，不直接信任任意上游“latest”。
 - 不建议为了“更新”而升级 nrfutil：新版 nrfutil 不适合这块 Dongle 的 legacy DFU 路径。
 - 进 DFU 必须物理按 BOOT。
 - 如果系统既没有 Python 3.7-3.10，也没有 `uv`，`setup` 会明确报错并给出安装方法。
@@ -174,8 +214,10 @@ src/nrf_dongle/
   patches.py      精确、幂等的 nrfutil 补丁
   pack.py         hex -> 页对齐 DFU zip
   flash.py        DFU 刷写 + SHA256 + PID 校验
+  update.py       受控固件更新：下载、校验、打包、缓存
   config.py       配置加载与路径解析
   firmwares.json  默认内置固件清单
+  firmware-sources.json  包内离线更新清单
   firmwares/      内置 DFU zip 和 hex
 tests/            单测
 scripts/          获取测试用上游 fixture 的辅助脚本
